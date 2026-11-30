@@ -8,12 +8,12 @@ resources:
   - resources.yaml
 results:
   - policy: enforce-signed-and-attested-images
-    rule: enforce-signed-and-attested-images
-    resource: unsigned-public-nginx
+    resources:
+      - unsigned-public-nginx
     kind: Pod
     result: fail
   - policy: enforce-signed-and-attested-images
-    rule: enforce-signed-and-attested-images
-    resource: tag-only-juice-shop
+    resources:
+      - tag-only-juice-shop
     kind: Pod
     result: fail
