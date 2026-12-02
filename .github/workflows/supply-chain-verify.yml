@@ -2,9 +2,9 @@ name: Supply Chain Attestation & Policy Verification
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
 
 jobs:
   verify-supply-chain-controls:
@@ -24,11 +24,12 @@ jobs:
           sudo mv kyverno /usr/local/bin/kyverno
           kyverno version
 
-      - name: Verify Public Key Parity & Signing Script Syntax
+      - name: Verify Full Public Key Block Parity & Signing Script Syntax
         run: |
           bash -n scripts/sign-and-attest.sh
           sha256sum cosign.pub
-          grep -q "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpjfvnd0d73mmWwgUEgZv8eZNPcYt" policies/kyverno-supply-chain-policy.yaml
+          awk '/-----BEGIN PUBLIC KEY-----/,/-----END PUBLIC KEY-----/{gsub(/^[ \t]+/, ""); print}' policies/kyverno-supply-chain-policy.yaml | diff -u cosign.pub -
+          echo "Full 4-line cosign.pub block matches policies/kyverno-supply-chain-policy.yaml byte-for-byte."
 
       - name: Run Ephemeral Cosign Sign & CycloneDX Attestation Roundtrip
         env:
