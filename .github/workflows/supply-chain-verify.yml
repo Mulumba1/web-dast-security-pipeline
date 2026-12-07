@@ -45,7 +45,7 @@ jobs:
           (cd /tmp && cosign generate-key-pair)
           cosign sign-blob --yes --key /tmp/cosign.key --output-signature /tmp/test-static.sig /tmp/test-bom.json
           cosign verify-blob --key /tmp/cosign.pub --signature /tmp/test-static.sig /tmp/test-bom.json
-          cosign sign-blob --yes --output-bundle /tmp/test-oidc.bundle /tmp/test-bom.json
+          cosign sign-blob --yes --bundle /tmp/test-oidc.bundle /tmp/test-bom.json
           cosign verify-blob --bundle /tmp/test-oidc.bundle \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
             --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/.github/workflows/supply-chain-verify.yml@.*$" \
