@@ -3,11 +3,19 @@ kind: ImageValidatingPolicy
 metadata:
   name: enforce-signed-and-attested-images
 spec:
+  failurePolicy: Fail
   validationActions:
     - Deny
   webhookConfiguration:
     timeoutSeconds: 30
   matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            - kube-system
+            - kyverno
     resourceRules:
       - apiGroups: [""]
         apiVersions: ["v1"]
@@ -24,6 +32,14 @@ spec:
             MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpjfvnd0d73mmWwgUEgZv8eZNPcYt
             VSjeGqoaeEm833rOuhXKGRJRrTCH1IdmwvN33wyL2CVZZc+sKeUuq+gKrg==
             -----END PUBLIC KEY-----
+    - name: cosign_key_v2
+      cosign:
+        key:
+          data: |-
+            -----BEGIN PUBLIC KEY-----
+            MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2MdGS8W/qoCDXb96xY3nMlzjhC0L
+            lTNPDabfQSt4Lmmkyebr0hWlJJeSH2NCu60m+MjqdcE3P0zW/TGEtDEi5A==
+            -----END PUBLIC KEY-----
   attestations:
     - name: cyclonedx_sbom
       intoto:
@@ -31,10 +47,10 @@ spec:
   validations:
     - expression: >-
         images.containers.all(image, !image.matches('^[^@]+:[^/@]+@sha256:'))
-      message: "Container images must use immutable @sha256 digest references without mutable tags (e.g., repo@sha256:...)."
+      message: "Container images must use pure @sha256 digest references without mutable tags (Kyverno mutateDigest resolves tag-only refs to :tag@sha256:... prior to CEL validation)."
     - expression: >-
         images.containers.all(image,
-          verifyImageSignatures(image, [attestors.cosign_key]) > 0 &&
-          verifyAttestationSignatures(image, attestations.cyclonedx_sbom, [attestors.cosign_key]) > 0
+          verifyImageSignatures(image, [attestors.cosign_key, attestors.cosign_key_v2]) > 0 &&
+          verifyAttestationSignatures(image, attestations.cyclonedx_sbom, [attestors.cosign_key, attestors.cosign_key_v2]) > 0
         )
-      message: "Container image must be signed by the authorized Cosign key and carry a valid CycloneDX SBOM attestation."
+      message: "Container image must be signed by an authorized Cosign key (v1 or rotated v2) and carry a valid CycloneDX SBOM attestation."

@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+  id-token: write
+
 jobs:
   verify-supply-chain-controls:
     runs-on: ubuntu-latest
@@ -24,21 +28,42 @@ jobs:
           sudo mv kyverno /usr/local/bin/kyverno
           kyverno version
 
-      - name: Verify Full Public Key Block Parity & Signing Script Syntax
+      - name: Verify Dual-Key Parity (cosign.pub + cosign-v2.pub) & Policy Hardening
         run: |
           bash -n scripts/sign-and-attest.sh
-          sha256sum cosign.pub
-          awk '/-----BEGIN PUBLIC KEY-----/,/-----END PUBLIC KEY-----/{gsub(/^[ \t]+/, ""); print}' policies/kyverno-supply-chain-policy.yaml | diff -u cosign.pub -
-          echo "Full 4-line cosign.pub block matches policies/kyverno-supply-chain-policy.yaml byte-for-byte."
+          sha256sum cosign.pub cosign-v2.pub
+          grep -q "failurePolicy: Fail" policies/kyverno-supply-chain-policy.yaml
+          grep -q "kube-system" policies/kyverno-supply-chain-policy.yaml
+          grep -q "kyverno" policies/kyverno-supply-chain-policy.yaml
+          python3 - << 'PY'
+          import re
+          with open("policies/kyverno-supply-chain-policy.yaml") as f:
+              policy = f.read()
+          blocks = re.findall(r"-----BEGIN PUBLIC KEY-----.*?-----END PUBLIC KEY-----", policy, re.S)
+          cleaned = ["\n".join(line.strip() for line in b.splitlines()) + "\n" for b in blocks]
+          assert len(cleaned) == 2, f"Expected 2 public key blocks, found {len(cleaned)}"
+          with open("cosign.pub") as f1, open("cosign-v2.pub") as f2:
+              assert cleaned[0] == f1.read(), "cosign.pub mismatch!"
+              assert cleaned[1] == f2.read(), "cosign-v2.pub mismatch!"
+          print("Both cosign.pub and cosign-v2.pub match policies/kyverno-supply-chain-policy.yaml byte-for-byte.")
+          PY
 
-      - name: Run Ephemeral Cosign Sign & CycloneDX Attestation Roundtrip
+      - name: Run Ephemeral Static Key & Keyless Sigstore OIDC Roundtrip
         env:
           COSIGN_PASSWORD: "ci-ephemeral-test-password"
         run: |
-          cosign generate-key-pair
           echo '{"bomFormat":"CycloneDX","specVersion":"1.5","version":1}' > /tmp/test-bom.json
-          cosign sign-blob --yes --key cosign.key --output-signature /tmp/test.sig /tmp/test-bom.json
-          cosign verify-blob --key cosign.pub --signature /tmp/test.sig /tmp/test-bom.json
+          # 1. Static keypair sign/verify roundtrip
+          cosign generate-key-pair
+          cosign sign-blob --yes --key cosign.key --output-signature /tmp/test-static.sig /tmp/test-bom.json
+          cosign verify-blob --key cosign.pub --signature /tmp/test-static.sig /tmp/test-bom.json
+          # 2. Keyless Sigstore OIDC sign/verify roundtrip (GitHub Actions Fulcio + Rekor)
+          cosign sign-blob --yes --output-bundle /tmp/test-oidc.bundle /tmp/test-bom.json
+          cosign verify-blob --bundle /tmp/test-oidc.bundle \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/.github/workflows/supply-chain-verify.yml@.*$" \
+            /tmp/test-bom.json
+          echo "Both static keypair and keyless Sigstore OIDC verification succeeded."
 
       - name: Run Kyverno Policy Test Suite
         run: |
